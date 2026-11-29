@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Dallo sketch alla flash</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: banco di laboratorio, chiaro ed energico, per ragazzi di un tecnico
+   IDEA: una catena di montaggio: il file avanza di stazione in stazione e cambia forma, poi viaggia sui fili fino alla flash
+   PICTURE: nastro con sei stazioni e il file che scorre; poi PC → convertitore o programmatore → ATmega328P con la flash a pagine
+   COLOUR e TYPE: teal Arduino dominante, rame per gli indirizzi e i "buchi", blu per seriale e dati, viola per l'SPI; IBM Plex Sans + Mono
+   LAYOUT: tre atti a schede: compilazione, caricamento, accensione */
+:root{color-scheme:light dark;
+--bg:light-dark(#eaf2f1,#0b2225);--panel:light-dark(#ffffff,#11313a);--panel2:light-dark(#f4f8f8,#0e2a31);
+--ink:light-dark(#0f2629,#e4f1f0);--mute:light-dark(#53696c,#94b4b4);--line:light-dark(#c9dbda,#2a525a);
+--teal:#00979c;--teal2:light-dark(#00777b,#45c9cc);--cu:light-dark(#b45f14,#f0a04b);--blu:light-dark(#2f6fb3,#6aa8ea);
+--vio:light-dark(#7a4fc0,#b393ef);--ok:light-dark(#2a7f35,#73d67f);--warn:light-dark(#c2361b,#ff7b5c);--cell:light-dark(#f1f7f6,#0b262c)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+code,pre{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.band{padding:clamp(18px,2.6vw,36px) max(3vw,14px)}
+.wrap{max-width:1400px;margin:0 auto}
+footer{border-top:1px solid var(--line);padding:16px max(3vw,14px) 28px;color:var(--mute);font-size:14px}footer a{color:inherit}
+header.band{background:var(--teal);color:#fff;padding-bottom:20px}
+h1{font-size:clamp(26px,3.4vw,42px);line-height:1.05;margin:0 0 6px;text-wrap:balance}
+header p{margin:0;max-width:74ch;opacity:.92}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.chip{background:rgba(255,255,255,.16);border-radius:99px;padding:4px 12px;font-size:14px;white-space:nowrap}
+.tabs{position:sticky;top:0;z-index:20;background:var(--panel);border-bottom:1px solid var(--line);padding:8px max(3vw,14px)}
+.tabs .wrap{display:flex;flex-wrap:wrap;gap:8px}
+.tab{flex:1;min-width:200px;text-align:left;border-radius:12px;border:2px solid var(--line);background:var(--panel2);padding:8px 14px;cursor:pointer;color:var(--ink);font:inherit}
+.tab b{display:block;font-size:17px}.tab small{color:var(--mute);font-size:14px}
+.tab[aria-selected=true]{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--panel))}
+button,select{font:inherit;font-size:16px;min-height:44px;border-radius:10px;border:1.5px solid var(--line);background:var(--panel2);color:var(--ink);padding:0 14px;cursor:pointer;font-weight:600}
+button:hover{border-color:var(--teal)}
+button:focus-visible,.tab:focus-visible,.hexl:focus-visible{outline:3px solid var(--cu);outline-offset:2px}
+button.pri{background:var(--teal);border-color:var(--teal);color:#fff}button.alt{background:var(--blu);border-color:var(--blu);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.ctl .sp{flex:1}
+.now{display:flex;gap:12px;align-items:flex-start;padding:14px 18px;border-radius:14px;background:var(--panel);border:2px solid var(--line);min-height:76px;margin-bottom:14px}
+.who{flex:none;font-size:13px;font-weight:600;color:#fff;border-radius:8px;padding:3px 10px;background:var(--teal);white-space:nowrap}
+.who.u{background:var(--blu)}.who.s{background:var(--vio)}.who.w{background:var(--warn)}.who.c{background:var(--cu)}
+.now .txt{font-size:17px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 16px}
+.card h2{font-size:18px;margin:0 0 4px}.cap{font-size:14px;color:var(--mute);margin:0 0 10px}
+section.act{display:none}section.act.on{display:block}
+/* nastro */
+.belt{position:relative;padding:12px 0 54px}
+.stations{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;position:relative;z-index:1}
+.st{border-radius:14px;border:2px solid var(--line);background:var(--panel);padding:10px 10px 12px;text-align:center;cursor:pointer;transition:.25s}
+.st .ic{font:700 15px "IBM Plex Mono",monospace;color:var(--mute)}
+.st b{display:block;font-size:16px;line-height:1.2;margin:2px 0}
+.st small{display:block;font-size:13px;color:var(--mute)}
+.st.done{border-color:color-mix(in srgb,var(--teal) 50%,var(--line))}
+.st.on{border-color:var(--teal);background:color-mix(in srgb,var(--teal) 14%,var(--panel));transform:translateY(-3px);box-shadow:0 8px 20px color-mix(in srgb,var(--teal) 25%,transparent)}
+.track{position:absolute;left:0;right:0;bottom:14px;height:26px;border-radius:13px;background:repeating-linear-gradient(90deg,var(--line) 0 14px,transparent 14px 28px);background-color:var(--panel2);border:1.5px solid var(--line);animation:run 1.2s linear infinite}
+@keyframes run{to{background-position:28px 0}}
+.file{position:absolute;bottom:4px;height:44px;min-width:96px;border-radius:9px;background:var(--cu);color:#fff;display:grid;place-items:center;font:700 16px "IBM Plex Mono",monospace;box-shadow:0 6px 16px rgba(0,0,0,.3);transition:left .9s cubic-bezier(.5,0,.3,1);transform:translateX(-50%);z-index:2;padding:0 10px}
+.file:after{content:"";position:absolute;top:0;right:0;border-width:0 12px 12px 0;border-style:solid;border-color:transparent var(--bg) rgba(255,255,255,.35) transparent;border-radius:0 9px 0 0}
+.two{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr);gap:14px}
+pre.view{margin:0;background:var(--panel2);border-radius:12px;padding:12px 14px;font-size:15px;line-height:1.6;overflow-x:auto;min-height:320px}
+pre.view .new{background:color-mix(in srgb,var(--teal) 20%,transparent);border-radius:4px}
+pre.view .c{color:var(--mute)}pre.view .k{color:var(--teal2);font-weight:600}
+pre.view .our{background:color-mix(in srgb,var(--blu) 22%,transparent);border-radius:4px;font-weight:600}
+pre.view .hole{background:color-mix(in srgb,var(--cu) 30%,transparent);border:1.5px dashed var(--cu);border-radius:4px;padding:0 2px;font-weight:600}
+pre.view .fill{background:color-mix(in srgb,var(--ok) 28%,transparent);border-radius:4px;padding:0 2px;font-weight:700;animation:pop 1s}
+@keyframes pop{0%{background:var(--cu);color:#fff}100%{}}
+pre.view .sec{color:var(--vio);font-weight:600}
+.expl p{margin:0 0 10px}.expl ul{margin:0 0 10px;padding-left:20px}
+.memmap{margin-top:10px}
+.mbar{display:flex;height:34px;border-radius:8px;overflow:hidden;border:1.5px solid var(--line);margin:4px 0 2px}
+.mbar div{display:grid;place-items:center;font-size:13px;color:#fff;font-weight:600;white-space:nowrap;overflow:hidden}
+.mlab{display:flex;justify-content:space-between;font:13px "IBM Plex Mono",monospace;color:var(--mute)}
+.hexl{display:block;cursor:pointer;border-radius:5px;padding:1px 4px;white-space:pre}
+.hexl:hover{background:color-mix(in srgb,var(--teal) 12%,transparent)}
+.hexl.sel{background:color-mix(in srgb,var(--teal) 22%,transparent);outline:1.5px solid var(--teal)}
+.f-s{color:var(--mute)}.f-n{color:var(--vio);font-weight:600}.f-a{color:var(--cu);font-weight:600}.f-t{color:var(--warn);font-weight:600}.f-d{color:var(--ink)}.f-c{color:var(--ok);font-weight:700}
+.dec{display:grid;grid-template-columns:minmax(0,13em) minmax(0,1fr);gap:4px 12px;font-size:15px;margin-top:6px}
+.dec code{font-weight:600}.dec>span:nth-child(odd){font-family:'IBM Plex Mono',monospace;word-break:break-word}
+/* caricamento */
+#hw{width:100%;height:auto;display:block}
+#hw text{font-family:"IBM Plex Sans",sans-serif}
+.wire{fill:none;stroke-width:5;stroke-linecap:round;opacity:.45;transition:.2s}
+.wire.act{opacity:1;filter:drop-shadow(0 0 5px currentColor)}
+.grid2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:14px;margin-top:14px}
+.flash{display:grid;grid-template-columns:repeat(32,minmax(0,1fr));gap:2px}
+.pg{aspect-ratio:1;border-radius:2px;background:var(--cell);border:1px solid var(--line);transition:background .3s}
+.pg.prog{background:var(--teal);border-color:var(--teal)}.pg.boot{background:var(--blu);border-color:var(--blu)}
+.pg.old{background:color-mix(in srgb,var(--mute) 45%,var(--panel))}.pg.wr{animation:wr .5s 2}
+@keyframes wr{50%{background:var(--cu)}}
+.leg{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute);margin-top:8px}
+.leg i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;padding:5px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{font-size:13px;color:var(--mute)}
+td.b{font-family:"IBM Plex Mono",monospace;white-space:normal;word-break:break-word}
+tr.cur{background:color-mix(in srgb,var(--cu) 16%,transparent)}
+.logw{max-height:330px;overflow:auto}
+.stats{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+.stt{background:var(--panel2);border-radius:10px;padding:6px 12px}.stt small{display:block;font-size:13px;color:var(--mute)}.stt b{font:600 18px "IBM Plex Mono",monospace}
+/* avvio */
+.lst{font:14px/1.5 "IBM Plex Mono",monospace;max-height:520px;overflow:auto;background:var(--panel2);border-radius:12px;padding:8px 0}
+.li{display:grid;grid-template-columns:44px 64px 104px 1fr;gap:6px;padding:1px 10px;transition:background .25s}
+.li.blk{color:var(--vio);font-weight:600;padding-top:8px}
+.li.on{background:color-mix(in srgb,var(--cu) 22%,transparent)}
+.li .pc{color:var(--cu);font-weight:700}.li .ad{color:var(--mute)}.li .by{color:var(--mute)}
+.regs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.rg{background:var(--panel2);border-radius:10px;padding:6px 10px;border:1.5px solid var(--line);transition:.3s}
+.rg.ch{border-color:var(--ok);box-shadow:0 0 0 3px color-mix(in srgb,var(--ok) 25%,transparent)}
+.rg small{display:block;font-size:13px;color:var(--mute)}.rg b{font:600 19px "IBM Plex Mono",monospace}
+h3{font-size:22px;margin:0 0 10px}
+.theory{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:16px 20px}
+.fix{border-left:4px solid var(--cu);padding:4px 0 4px 14px;margin:0 0 12px}.fix b{color:var(--cu)}
+.note{font-size:14px;color:var(--mute)}
+@media(max-width:1000px){.stations{grid-template-columns:repeat(3,minmax(0,1fr))}.belt{padding-bottom:12px}.track,.file{display:none}.two,.grid2{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.stations{grid-template-columns:repeat(2,minmax(0,1fr))}.li{grid-template-columns:30px 54px 1fr}.li .by{display:none}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band"><div class="wrap">
+ <h1>Dallo sketch alla flash: compilazione e caricamento</h1>
+ <p>Seguiamo il programma <code>c = a + b;</code> dal testo scritto nell'IDE fino ai bit nella memoria flash dell'ATmega328P, e poi lo guardiamo partire. Tutti i byte che vedi sono quelli veri, prodotti dal compilatore avr-gcc.</p>
+ <div class="chips"><span class="chip">avr-gcc 7.3 con -Os, come l'IDE di Arduino</span><span class="chip">programma finale: 200 byte</span><span class="chip">flash 32 KB, pagine da 128 byte</span><span class="chip">bootloader Optiboot: 512 byte</span></div>
+</div></header>
+
+<nav class="tabs" role="tablist"><div class="wrap">
+ <button class="tab" role="tab" id="t1" aria-selected="true" data-a="a1"><b>1 · La compilazione</b><small>dallo sketch al file .hex</small></button>
+ <button class="tab" role="tab" id="t2" aria-selected="false" data-a="a2"><b>2 · Il caricamento</b><small>bootloader o programmatore</small></button>
+ <button class="tab" role="tab" id="t3" aria-selected="false" data-a="a3"><b>3 · L'accensione</b><small>dal reset a setup()</small></button>
+</div></nav>
+
+<main class="band"><div class="wrap">
+
+<!-- ================= ATTO 1 ================= -->
+<section class="act on" id="a1">
+ <div class="belt"><div class="stations" id="stations"></div><div class="track"></div><div class="file" id="file">.ino</div></div>
+ <div class="ctl"><button id="p1">◀ Indietro</button><button class="pri" id="n1">Avanti ▶</button><span class="sp"></span><span class="note" id="stepN"></span></div>
+ <div class="two">
+  <div class="card"><h2 id="vTitle"></h2><p class="cap" id="vCap"></p><pre class="view" id="view"></pre><div id="extra"></div></div>
+  <div class="card expl"><h2>Che cosa succede</h2><div id="expl"></div></div>
+ </div>
+</section>
+
+<!-- ================= ATTO 2 ================= -->
+<section class="act" id="a2">
+ <div class="ctl">
+  <select id="mode" aria-label="Metodo di caricamento"><option value="boot">Con il bootloader (USB, pulsante «Carica»)</option><option value="isp">Con un programmatore ISP (USBasp)</option></select>
+  <button class="pri" id="s2">Passo ⏭</button><button id="auto2">Auto ▶</button><button id="r2">Ricomincia ↺</button>
+ </div>
+ <div class="now"><span class="who" id="w2">pronto</span><span class="txt" id="t2x"></span></div>
+ <div class="card"><svg id="hw" viewBox="0 30 1000 255" role="img" aria-label="Collegamento fra PC e microcontrollore"></svg></div>
+ <div class="grid2">
+  <div class="card"><h2>La memoria flash dell'ATmega328P</h2><p class="cap">32 KB divisi in 256 pagine da 128 byte: ogni quadratino è una pagina. Si scrive una pagina intera alla volta.</p>
+   <div class="flash" id="flash"></div>
+   <div class="leg"><span><i style="background:var(--teal)"></i>il nostro programma</span><span><i style="background:var(--blu)"></i>bootloader</span><span><i style="background:color-mix(in srgb,var(--mute) 45%,var(--panel))"></i>resti del programma precedente</span><span><i style="background:var(--cell);border:1px solid var(--line)"></i>vuota (FF)</span></div>
+   <div class="stats" id="st2"></div>
+  </div>
+  <div class="card"><h2>I messaggi scambiati</h2><p class="cap" id="logCap"></p><div class="logw"><table><thead><tr><th>#</th><th>PC → scheda</th><th>risposta</th></tr></thead><tbody id="log2"></tbody></table></div></div>
+ </div>
+</section>
+
+<!-- ================= ATTO 3 ================= -->
+<section class="act" id="a3">
+ <div class="ctl"><button class="pri" id="s3">Passo ⏭</button><button id="auto3">Auto ▶</button><button id="r3">Reset ↺</button></div>
+ <div class="now"><span class="who" id="w3">reset</span><span class="txt" id="t3x"></span></div>
+ <div class="two">
+  <div class="card"><h2>La flash: il programma completo</h2><p class="cap">Indirizzi in byte, come nel file .hex. Il PC dell'AVR conta in parole: l'indirizzo in byte è il doppio.</p><div class="lst" id="lst"></div></div>
+  <div class="card"><h2>Registri e RAM</h2><p class="cap">All'accensione la RAM contiene valori casuali: è il codice di avvio a metterci quelli giusti.</p>
+   <div class="regs" id="regs"></div>
+   <h2 style="margin-top:14px">RAM</h2>
+   <table><thead><tr><th>Indirizzo</th><th>Variabile</th><th>Valore</th></tr></thead><tbody id="ram3"></tbody></table>
+   <p class="note" style="margin-top:10px">I valori iniziali 3 e 5 sono scritti in flash all'indirizzo 0x00C6: sono gli ultimi due byte del programma.</p>
+  </div>
+ </div>
+</section>
+
+</div></main>
+
+<section class="band" style="padding-top:0"><div class="wrap theory">
+ <h3>Da ricordare</h3>
+ <div class="fix"><b>Ogni passaggio fa un solo lavoro.</b> Il compilatore traduce il C in assembly, l'assemblatore traduce l'assembly in codice macchina, il linker mette insieme i pezzi e decide gli indirizzi, objcopy scrive il risultato in un file di testo (.hex) facile da trasmettere.</div>
+ <div class="fix"><b>Due strade per arrivare alla flash.</b> Il bootloader è un piccolo programma già presente nella flash che riceve il nostro dalla seriale e lo scrive. Il programmatore ISP scrive la flash dall'esterno usando l'SPI, senza bisogno del bootloader, ma lo cancella.</div>
+ <div class="fix"><b>Il programma non parte da setup().</b> Dopo il reset il PC vale 0: lì c'è la tabella dei vettori, che salta al codice di avvio. Questo prepara lo stack, copia in RAM i valori iniziali delle variabili, azzera le altre e solo allora chiama main(), che chiama setup() e loop().</div>
+ <p class="note">Per avere un programma piccolo da leggere abbiamo compilato senza la funzione init() del core di Arduino, che configura timer e convertitore A/D: con il core completo lo stesso sketch occupa circa 450 byte.</p>
+</div></section>
+
+<footer><div class="wrap">Autore originale: Prof. Di Filippo Davide · Elettronica · Dallo sketch alla flash (ATmega328P) · Codice GPL-3.0-or-later, contenuti CC BY-SA 4.0 (<a href="LICENSE">licenza</a>)</div></footer>
+<script>
+{
+const $=id=>document.getElementById(id);
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const NS='http://www.w3.org/2000/svg';
+const h2=n=>n.toString(16).toUpperCase().padStart(2,'0');
+const h4=n=>'0x'+n.toString(16).toUpperCase().padStart(4,'0');
+
+/* ---------------- schede ---------------- */
+function showAct(id){document.querySelectorAll('.tab').forEach(t=>t.setAttribute('aria-selected',t.dataset.a===id));document.querySelectorAll('.act').forEach(s=>s.classList.toggle('on',s.id===id));if(id==='a1')placeFile()}
+document.querySelectorAll('.tab').forEach(t=>t.addEventListener('click',()=>{showAct(t.dataset.a);try{history.replaceState(null,'','#'+t.dataset.a)}catch(e){}}));
+const H0=location.hash.slice(1);if(['a1','a2','a3'].includes(H0))showAct(H0);
+
+/* ================= ATTO 1: COMPILAZIONE ================= */
+const HEX=[":100000000C9434000C9451000C9451000C94510049",":100010000C9451000C9451000C9451000C9451001C",":100020000C9451000C9451000C9451000C9451000C",":100030000C9451000C9451000C9451000C945100FC",":100040000C9451000C9451000C9451000C945100EC",":100050000C9451000C9451000C9451000C945100DC",":100060000C9451000C94510011241FBECFEFD8E026",":10007000DEBFCDBF11E0A0E0B1E0E6ECF0E002C0F1",":1000800005900D92A230B107D9F721E0A2E0B1E0CE",":1000900001C01D92A330B207E1F70E945C000C94EE",":1000A00061000C9400008091010190910001890F82",":1000B00080930201089508950E9453000E945B00FE",":0600C000FDCFF894FFCF14",":0200C600030530",":00000001FF"];
+const ST=[
+ {ic:'✎',name:'Editor',tool:'scrivi lo sketch',ext:'.ino',title:'sketch.ino',cap:'Il testo che scriviamo nell\'IDE.',
+  view:`<span class="k">byte</span> a = 5, b = 3, c;
+<span class="k">void</span> setup() {
+  c = a + b;
+}
+<span class="k">void</span> loop() { }`,
+  expl:`<p>È solo <b>testo</b>: il microcontrollore non sa che farsene. Per eseguirlo serve una sequenza di <b>istruzioni macchina</b>, cioè numeri binari scritti nella flash.</p>
+  <p>Premendo <b>Carica</b> l'IDE fa tutti i passaggi che seguono, uno dopo l'altro, in pochi secondi. Noi li guardiamo con calma.</p>
+  <p>Notiamo già una cosa strana: in uno sketch non c'è <code>main()</code>, la funzione da cui parte ogni programma C.</p>`},
+ {ic:'IDE',name:'IDE Arduino',tool:'prepara il C++',ext:'.cpp',title:'sketch.cpp + main.cpp',cap:'In verde le parti aggiunte dall\'IDE e dal core di Arduino.',
+  view:`<span class="new">#include &lt;Arduino.h&gt;        <span class="c">// aggiunto dall'IDE</span></span>
+<span class="k">byte</span> a = 5, b = 3, c;
+<span class="new"><span class="k">void</span> setup();               <span class="c">// prototipi aggiunti dall'IDE</span>
+<span class="k">void</span> loop();</span>
+<span class="k">void</span> setup() {
+  c = a + b;
+}
+<span class="k">void</span> loop() { }
+
+<span class="c">// ---- main.cpp: fa parte del «core» di Arduino ----</span>
+<span class="new"><span class="k">int</span> main(<span class="k">void</span>) {
+  init();        <span class="c">// timer, convertitore A/D, interrupt</span>
+  setup();
+  <span class="k">for</span> (;;) {      <span class="c">// ciclo infinito</span>
+    loop();
+  }
+}</span>`,
+  expl:`<p>Lo sketch diventa un vero file <b>C++</b>: l'IDE aggiunge <code>#include &lt;Arduino.h&gt;</code> (che definisce <code>byte</code>, <code>digitalWrite</code>…) e le dichiarazioni delle funzioni.</p>
+  <p>Ecco dov'era <b>main()</b>: sta nel <b>core di Arduino</b>, un insieme di file che viene compilato insieme al nostro. È lui a chiamare <code>setup()</code> una volta e <code>loop()</code> all'infinito.</p>`},
+ {ic:'gcc',name:'Compilatore',tool:'avr-gcc',ext:'.s',title:'sketch.s (assembly)',cap:'Prodotto dal compilatore: istruzioni in forma leggibile. In blu le quattro istruzioni di c = a + b.',
+  view:`_Z5setupv:              <span class="c">; setup()</span>
+<span class="our">    lds  r24, a         </span><span class="c">; r24 ← a</span>
+<span class="our">    lds  r25, b         </span><span class="c">; r25 ← b</span>
+<span class="our">    add  r24, r25       </span><span class="c">; r24 ← r24 + r25</span>
+<span class="our">    sts  c, r24         </span><span class="c">; c ← r24</span>
+    ret                 <span class="c">; torna a main()</span>
+_Z4loopv:               <span class="c">; loop()</span>
+    ret
+
+<span class="sec">    .data</span>               <span class="c">; variabili con valore iniziale</span>
+b:  .byte 3
+a:  .byte 5
+<span class="sec">    .bss</span>                <span class="c">; variabili senza valore iniziale</span>
+c:  .zero 1`,
+  expl:`<p>Il <b>compilatore</b> traduce il C nel linguaggio <b>assembly</b> dell'AVR. <code>c = a + b;</code> diventa le quattro istruzioni che conosciamo: carica, carica, somma, salva. Qui il compilatore ha scelto i registri R24 e R25.</p>
+  <p>Gli indirizzi delle variabili non sono ancora numeri: sono <b>nomi</b> (<code>a</code>, <code>b</code>, <code>c</code>).</p>
+  <p>Le variabili sono divise in due gruppi: <b>.data</b> (con valore iniziale: a e b) e <b>.bss</b> (senza: c). <code>_Z5setupv</code> è il nome che il C++ dà a <code>setup()</code>.</p>`},
+ {ic:'as',name:'Assemblatore',tool:'avr-as',ext:'.o',title:'sketch.o (codice oggetto)',cap:'Codice macchina in esadecimale. I riquadri arancio sono i «buchi»: indirizzi ancora sconosciuti.',
+  view:`<span class="sec">.text</span>  <span class="c">codice</span>
+ 0000  80 91 <span class="hole">00 00</span>   lds r24, a     <span class="c">← indirizzo di a: ?</span>
+ 0004  90 91 <span class="hole">00 00</span>   lds r25, b     <span class="c">← indirizzo di b: ?</span>
+ 0008  89 0F         add r24, r25
+ 000A  80 93 <span class="hole">00 00</span>   sts c, r24     <span class="c">← indirizzo di c: ?</span>
+ 000E  08 95         ret
+ 0010  08 95         ret            <span class="c">loop()</span>
+
+<span class="sec">.data</span>  03 05                  <span class="c">b = 3, a = 5</span>
+<span class="sec">.bss</span>   1 byte                 <span class="c">c</span>`,
+  expl:`<p>L'<b>assemblatore</b> traduce ogni istruzione nel suo codice binario. Per esempio <code>lds r24</code> diventa <code>9180</code> (esadecimale) e <code>add r24, r25</code> diventa <code>0F89</code>.</p>
+  <p>Nel file i byte di ogni parola sono scritti <b>al contrario</b>, prima il byte basso: <code>9180</code> diventa <code>80 91</code>. Si chiama ordine <b>little endian</b>.</p>
+  <p>L'assemblatore però non sa <b>dove</b> finiranno a, b e c: lascia dei <b>buchi</b> a zero, con una nota per il linker («qui va l'indirizzo di a»).</p>`},
+ {ic:'ld',name:'Linker',tool:'avr-ld',ext:'.elf',title:'prog.elf (programma completo)',cap:'Il linker ha unito i pezzi e riempito i buchi (in verde).',
+  view:``,
+  expl:`<p>Il <b>linker</b> unisce il nostro <code>sketch.o</code> con <code>main.o</code> e con il <b>codice di avvio</b> della libreria C. Poi decide l'indirizzo di ogni cosa:</p>
+  <ul><li>in <b>flash</b>: tabella dei vettori a 0x0000, codice di avvio, setup(), loop(), main();</li>
+  <li>in <b>RAM</b>: b a 0x0100, a a 0x0101, c a 0x0102.</li></ul>
+  <p>Ora può <b>riempire i buchi</b>: <code>00 00</code> diventa <code>01 01</code> (indirizzo di a, sempre al contrario).</p>
+  <p>E i valori iniziali 3 e 5? Finiscono in <b>flash</b>, in fondo al programma, perché la RAM si cancella quando si spegne la scheda.</p>`},
+ {ic:'hex',name:'objcopy',tool:'avr-objcopy',ext:'.hex',title:'prog.hex (Intel HEX)',cap:'Il file che viene trasferito nella flash. Clicca una riga per decodificarla.',
+  view:'',
+  expl:`<p>L'ultimo passaggio scrive il programma in formato <b>Intel HEX</b>: un file di testo, una riga per ogni gruppo di byte (al massimo 16). Ogni riga dice <b>quanti</b> byte, <b>dove</b> vanno in flash, i <b>dati</b> e una <b>somma di controllo</b>.</p>
+  <p>In blu ritroviamo le nostre istruzioni: <code>80 91 01 01 · 90 91 00 01 · 89 0F · 80 93 02 01</code>. In verde i valori iniziali <code>03 05</code>.</p>
+  <p>Il programma completo è di <b>200 byte</b>: 198 di codice e 2 di valori iniziali. Ora va trasferito nella flash: è il secondo atto.</p>`}
+];
+const LINKED=`<span class="sec">FLASH</span>
+ 0x0000  tabella dei vettori   26 × jmp        <span class="c">104 byte</span>
+ 0x0068  codice di avvio       stack, copia dati, azzera c
+ 0x00A6  setup()  80 91 <span class="hole" data-f="01 01">00 00</span>   lds r24, 0x0101  <span class="c">a</span>
+ 0x00AA           90 91 <span class="hole" data-f="00 01">00 00</span>   lds r25, 0x0100  <span class="c">b</span>
+ 0x00AE           89 0F         add r24, r25
+ 0x00B0           80 93 <span class="hole" data-f="02 01">00 00</span>   sts 0x0102, r24  <span class="c">c</span>
+ 0x00B4           08 95         ret
+ 0x00B6  loop()   08 95         ret
+ 0x00B8  main()   call setup · call loop · rjmp
+ 0x00C2  fine     cli · rjmp
+ 0x00C6  <span class="our">03 05</span>            <span class="c">valori iniziali di b e a</span>
+
+<span class="sec">RAM</span>
+ 0x0100  b      0x0101  a      0x0102  c`;
+let s1=0;
+function hexLine(l,i){const n=l.slice(1,3),a=l.slice(3,7),t=l.slice(7,9),d=l.slice(9,-2),c=l.slice(-2);
+ let dd=d.match(/../g)||[];let html=dd.map(x=>x).join('');
+ // evidenzia le nostre istruzioni e i dati iniziali
+ html=html.replace('8091010190910001890F','<span class="our">8091010190910001890F</span>').replace('80930201','<span class="our">80930201</span>');
+ if(a==='00C6')html='<span class="fill">'+html+'</span>';
+ return `<span class="hexl" tabindex="0" data-i="${i}"><span class="f-s">:</span><span class="f-n">${n}</span><span class="f-a">${a}</span><span class="f-t">${t}</span><span class="f-d">${html}</span><span class="f-c">${c}</span></span>`}
+function decode(i){const l=HEX[i],b=l.slice(1).match(/../g).map(x=>parseInt(x,16));const n=b[0],adr=b[1]*256+b[2],t=b[3],data=b.slice(4,4+n),cs=b[4+n];
+ const sum=b.slice(0,4+n).reduce((x,y)=>x+y,0);
+ document.querySelectorAll('.hexl').forEach(e=>e.classList.toggle('sel',+e.dataset.i===i));
+ $('dec').innerHTML=`<h2 style="margin-top:12px">Riga ${i+1}: decodifica</h2><div class="dec">
+ <span class="f-s">:</span><span>inizio riga</span>
+ <span class="f-n">${h2(n)}</span><span>numero di byte di dati: <b>${n}</b></span>
+ <span class="f-a">${h2(b[1])}${h2(b[2])}</span><span>indirizzo in flash del primo byte: <b>${h4(adr)}</b></span>
+ <span class="f-t">${h2(t)}</span><span>tipo: <b>${t===0?'00 = dati':t===1?'01 = fine del file':h2(t)}</b></span>
+ <span class="f-d">${data.map(h2).join(' ')||'—'}</span><span>${n?`i byte da scrivere da ${h4(adr)} a ${h4(adr+n-1)}`:'nessun dato'}</span>
+ <span class="f-c">${h2(cs)}</span><span>somma di controllo: la somma di tutti i byte della riga vale ${h2(sum&255)} (in esadecimale, contando solo l'ultimo byte); ${h2(cs)} è quanto manca per arrivare a 0x100 (cioè 256): 0x${h2(sum&255)} + 0x${h2(cs)} = 0x100. Se un byte arriva sbagliato, il conto non torna.</span></div>`;
+}
+function renderS1(anim){
+ const S=ST[s1];
+ $('stations').innerHTML=ST.map((x,i)=>`<div class="st${i===s1?' on':i<s1?' done':''}" data-i="${i}"><div class="ic">${x.ic}</div><b>${x.name}</b><small>${x.tool}</small></div>`).join('');
+ document.querySelectorAll('.st').forEach(e=>e.addEventListener('click',()=>{s1=+e.dataset.i;renderS1(true)}));
+ $('vTitle').textContent=S.title;$('vCap').textContent=S.cap;$('expl').innerHTML=S.expl;$('extra').innerHTML='';
+ $('stepN').textContent=`Stazione ${s1+1} di ${ST.length}`;$('p1').disabled=s1===0;$('n1').disabled=s1===ST.length-1;
+ $('file').textContent=S.ext;placeFile();
+ if(s1===4){$('view').innerHTML=LINKED;
+  $('extra').innerHTML=`<div class="memmap"><h2 style="margin-top:12px">Dove finisce tutto</h2>
+   <div class="mlab"><span>flash 0x0000</span><span>0x7FFF</span></div>
+   <div class="mbar"><div style="flex:3;background:var(--teal)">programma</div><div style="flex:94;background:var(--cell);color:var(--mute)">libera (oltre 31 KB)</div><div style="flex:3;background:var(--blu)">boot</div></div>
+   <p class="note" style="margin:2px 0 0">Il programma occupa lo 0,6% della flash. Il bootloader sta nell'ultimo mezzo KB.</p></div>`;
+  const holes=[...document.querySelectorAll('#view .hole')];
+  const fill=()=>holes.forEach(h=>{h.textContent=h.dataset.f;h.className='fill'});
+  if(anim&&!reduce)setTimeout(fill,900);else fill()}
+ else if(s1===5){$('view').innerHTML=HEX.map(hexLine).join('');$('extra').innerHTML='<div id="dec"></div>';
+  document.querySelectorAll('.hexl').forEach(e=>{e.addEventListener('click',()=>decode(+e.dataset.i));e.addEventListener('keydown',ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();decode(+e.dataset.i)}})});decode(10)}
+ else $('view').innerHTML=S.view;
+}
+function placeFile(){const st=document.querySelector('.st.on');if(!st)return;const b=st.parentElement.getBoundingClientRect(),r=st.getBoundingClientRect();$('file').style.left=(r.left-b.left+r.width/2)+'px'}
+$('p1').addEventListener('click',()=>{if(s1>0){s1--;renderS1(true)}});
+$('n1').addEventListener('click',()=>{if(s1<ST.length-1){s1++;renderS1(true)}});
+addEventListener('resize',placeFile);
+renderS1(false);requestAnimationFrame(placeFile);
+
+/* ================= ATTO 2: CARICAMENTO ================= */
+// byte reali del programma (200 byte), dal file .hex
+const PROG=[];HEX.forEach(l=>{const b=l.slice(1).match(/../g).map(x=>parseInt(x,16));if(b[3]===0)b.slice(4,4+b[0]).forEach((v,i)=>PROG[b[1]*256+b[2]+i]=v)});
+const P0=PROG.slice(0,128).map(h2),P1=PROG.slice(128,200).map(h2);
+const short=(arr,n=6)=>arr.slice(0,n).join(' ')+` … (${arr.length} byte)`;
+let M,busy2=false,auto2=false;
+function hwSVG(mode){
+ const mid=mode==='boot'?{t:'ATmega16U2',s:'USB-seriale',s2:'(sulla scheda)'}:{t:'Programmatore',s:'USBasp',s2:'(esterno)'};
+ const W=mode==='boot'?[['tx','M455 105 L705 105','var(--blu)','TX del PC → RX (pin 0)'],['rx','M705 145 L455 145','var(--blu)','RX del PC ← TX (pin 1)'],['rst','M455 210 L705 210','var(--cu)','DTR → 100 nF → RESET']]
+  :[['mosi','M455 95 L705 95','var(--vio)','MOSI (pin 11)'],['miso','M705 130 L455 130','var(--vio)','MISO (pin 12)'],['sck','M455 165 L705 165','var(--vio)','SCK (pin 13)'],['rst','M455 215 L705 215','var(--cu)','RESET']];
+ let h=`<rect x="20" y="70" width="170" height="170" rx="14" fill="var(--panel2)" stroke="var(--line)" stroke-width="2"/><text x="105" y="140" text-anchor="middle" font-size="20" font-weight="700" fill="var(--ink)">PC</text><text x="105" y="166" text-anchor="middle" font-size="14" fill="var(--mute)">IDE + avrdude</text>`;
+ h+=`<path id="w-usb" class="wire" d="M190 155 L285 155" stroke="var(--teal)" style="color:var(--teal)"/><text x="237" y="145" text-anchor="middle" font-size="14" fill="var(--mute)">USB</text>`;
+ h+=`<rect x="285" y="60" width="170" height="190" rx="14" fill="var(--panel2)" stroke="${mode==='boot'?'var(--blu)':'var(--vio)'}" stroke-width="2.5"/><text x="370" y="140" text-anchor="middle" font-size="18" font-weight="700" fill="var(--ink)">${mid.t}</text><text x="370" y="164" text-anchor="middle" font-size="14" fill="var(--mute)">${mid.s}</text><text x="370" y="184" text-anchor="middle" font-size="14" fill="var(--mute)">${mid.s2}</text>`;
+ W.forEach(([id,d,c,l])=>{h+=`<path id="w-${id}" class="wire" d="${d}" stroke="${c}" style="color:${c}"/>`});
+ W.forEach(([id,d,c,l])=>{const y=+d.split(' ')[1];h+=`<text x="580" y="${y-11}" text-anchor="middle" font-size="13" font-weight="600" fill="${c}">${l}</text>`});
+ if(mode==='boot')h+=`<rect x="500" y="200" width="10" height="20" fill="var(--panel)" stroke="var(--cu)" stroke-width="2.5"/>`;
+ h+=`<rect x="705" y="40" width="275" height="230" rx="14" fill="var(--panel2)" stroke="var(--teal)" stroke-width="2.5"/><text x="842" y="74" text-anchor="middle" font-size="19" font-weight="700" fill="var(--teal2)">ATmega328P</text>`;
+ h+=`<text id="cpuState" x="842" y="106" text-anchor="middle" font-size="15" fill="var(--ink)"></text><text id="cpuState2" x="842" y="128" text-anchor="middle" font-size="14" fill="var(--mute)"></text>`;
+ h+=`<rect x="735" y="150" width="215" height="34" rx="6" fill="var(--cell)" stroke="var(--line)"/><text x="842" y="172" text-anchor="middle" font-size="14" fill="var(--mute)">flash · 32 KB</text>`;
+ h+=`<rect id="bootBox" x="735" y="192" width="215" height="30" rx="6" fill="var(--blu)" opacity="${mode==='boot'?1:.85}"/><text id="bootTxt" x="842" y="212" text-anchor="middle" font-size="14" font-weight="600" fill="#fff">bootloader Optiboot · 0x7E00</text>`;
+ h+=`<g id="tok2"></g>`;$('hw').innerHTML=h;
+}
+function travel(wire,label,col,ms){return new Promise(res=>{const p=$('w-'+wire);if(!p){res();return}p.classList.add('act');if(reduce){setTimeout(()=>{p.classList.remove('act');res()},ms*.5);return}
+ const L=p.getTotalLength(),g=document.createElementNS(NS,'g');const w=Math.max(40,label.length*9+16);
+ g.innerHTML=`<rect x="${-w/2}" y="-15" width="${w}" height="28" rx="8" fill="${col}"/><text y="5" text-anchor="middle" font-size="14" font-weight="700" fill="#fff" font-family="IBM Plex Mono,monospace">${label}</text>`;
+ $('tok2').appendChild(g);const t0=performance.now();
+ const f=now=>{const u=Math.min(1,(now-t0)/ms),e=u<.5?2*u*u:1-((-2*u+2)**2)/2,pt=p.getPointAtLength(e*L);g.setAttribute('transform',`translate(${pt.x},${pt.y})`);if(u<1)requestAnimationFrame(f);else{g.remove();p.classList.remove('act');res()}};requestAnimationFrame(f)})}
+const STEPS={
+ boot:[
+  {w:'IDE',k:'',t:'Premi «Carica»: l\'IDE compila lo sketch e avvia il programma avrdude, che parlerà con la scheda attraverso la porta USB. Sulla scheda un secondo chip, l\'ATmega16U2, trasforma l\'USB in una seriale UART collegata ai pin 0 e 1.',run:async()=>{await travel('usb','prog.hex','var(--teal)',900)}},
+  {w:'Reset',k:'c',t:'avrdude porta a 0 il segnale DTR: attraverso un condensatore da 100 nF arriva un breve impulso sul RESET dell\'ATmega328P. Grazie al fusibile BOOTRST, dopo il reset il PC non parte da 0x0000 ma dal bootloader, a 0x7E00.',run:async()=>{await travel('rst','↓ RESET','var(--cu)',900);cpu('bootloader in esecuzione','attende dati dalla seriale (≈ 1 s)')}},
+  {w:'Seriale',k:'u',send:'30 20',recv:'14 10',t:'Prima di tutto avrdude chiede «ci sei?» (comando 0x30, chiuso da 0x20). Il bootloader risponde 14 10: «sono in ascolto, tutto bene». Parlano a 115 200 baud, 8N1: la stessa seriale delle lezioni precedenti.'},
+  {w:'Seriale',k:'u',send:'75 20',recv:'14 1E 95 0F 10',t:'avrdude chiede la firma del chip (0x75). La risposta 1E 95 0F significa «ATmega328P»: avrdude controlla di parlare con il microcontrollore giusto.'},
+  {w:'Seriale',k:'u',send:'55 00 00 20',recv:'14 10',t:'Comando 0x55, «imposta l\'indirizzo»: si comincia dalla parola 0x0000, cioè dall\'inizio della flash.'},
+  {w:'Seriale',k:'u',send:'64 00 80 46 '+short(P0)+' 20',sendShort:'64 00 80 46 + 128 byte',recv:'14 10',bytes:4+128+1,page:0,t:'Comando 0x64, «scrivi una pagina»: 0x0080 = 128 byte di tipo F (flash), poi i 128 byte del programma. Il bootloader li mette in un buffer e scrive la pagina 0 con l\'istruzione SPM, che solo il codice nella zona del bootloader può usare.'},
+  {w:'Seriale',k:'u',send:'55 40 00 20',recv:'14 10',t:'Nuovo indirizzo: parola 0x0040 = byte 0x0080 (128). L\'indirizzo è in parole da 16 bit: 64 parole = 128 byte.'},
+  {w:'Seriale',k:'u',send:'64 00 80 46 '+short(P1)+' FF FF … 20',sendShort:'64 00 80 46 + 72 byte + 56 × FF',recv:'14 10',bytes:4+128+1,page:1,t:'Seconda pagina: i 72 byte rimanenti (in tutto 128 + 72 = 200), completati con FF fino a 128. Il programma è scritto.'},
+  {w:'Verifica',k:'u',send:'55 00 00 20 · 74 00 80 46 20 (× 2)',recv:'14 … 128 byte … 10',bytes:2*(4+5)+2*(130)+4,t:'avrdude rilegge le due pagine (comando 0x74) e le confronta con il file: nessuna differenza. Nota: le pagine del vecchio programma oltre la seconda non vengono cancellate, ma non saranno mai eseguite.'},
+  {w:'Fine',k:'u',send:'51 20',recv:'14 10',t:'Comando 0x51, «fine della programmazione». Il bootloader si ferma, provoca un reset e il PC riparte da 0x0000: il nostro programma è in esecuzione. Nella scheda «Accensione» vediamo che cosa succede adesso.',after:()=>cpu('il nostro programma è in esecuzione','PC partito da 0x0000')}
+ ],
+ isp:[
+  {w:'IDE',k:'',t:'Menu Sketch → «Carica tramite programmatore». avrdude parla con il programmatore USBasp attraverso l\'USB. Il programmatore è collegato al connettore ICSP della scheda: MOSI, MISO, SCK, RESET, più alimentazione e massa.',run:async()=>{await travel('usb','prog.hex','var(--teal)',900)}},
+  {w:'Reset',k:'c',t:'Il programmatore tiene RESET a 0 per tutta la programmazione: la CPU è ferma e i pin MOSI, MISO e SCK diventano l\'interfaccia di programmazione. È un bus SPI: il programmatore è il master, il microcontrollore lo slave.',run:async()=>{await travel('rst','RESET = 0','var(--cu)',900);cpu('CPU ferma (RESET = 0)','interfaccia di programmazione SPI attiva')}},
+  {w:'SPI',k:'s',send:'AC 53 00 00',recv:'?? ?? 53 ??',spi:true,t:'Comando «Programming Enable»: AC 53 00 00. Il chip risponde ripetendo 53 nel terzo byte: è sincronizzato. Ricorda: nell\'SPI ogni byte inviato su MOSI fa tornare un byte su MISO.'},
+  {w:'SPI',k:'s',send:'30 00 00 00 · 30 00 01 00 · 30 00 02 00',recv:'1E · 95 · 0F',spi:true,n:3,t:'Tre comandi «leggi firma» (0x30): ritornano 1E 95 0F, il codice dell\'ATmega328P.'},
+  {w:'SPI',k:'w',send:'AC 80 00 00',recv:'—',spi:true,erase:true,t:'«Chip Erase»: tutta la flash torna a FF, compreso il bootloader! Dopo questo caricamento la scheda non si potrà più programmare via USB finché non si riscrive il bootloader (menu «Scrivi il bootloader»).'},
+  {w:'SPI',k:'s',send:'40 00 00 0C · 48 00 00 94 · 40 00 01 34 · 48 00 01 00 …',sendShort:'128 comandi «carica byte»',recv:'—',spi:true,n:128,page:0,load:true,t:'Si riempie il buffer della pagina, un byte alla volta: 0x40 per il byte basso e 0x48 per il byte alto di ogni parola. 64 parole = 128 comandi da 4 byte. Il primo è 0C 94, cioè l\'istruzione jmp della tabella dei vettori.'},
+  {w:'SPI',k:'s',send:'4C 00 00 00',recv:'—',spi:true,write:0,t:'«Write Program Memory Page» all\'indirizzo 0x0000: il chip scrive la pagina 0 in flash (circa 4,5 ms).'},
+  {w:'SPI',k:'s',send:'40 … 48 … (72 byte + FF) · 4C 00 40 00',sendShort:'128 comandi + scrivi pagina 0x0040',recv:'—',spi:true,n:129,page:1,t:'Seconda pagina: si caricano gli ultimi 72 byte (il resto resta FF) e si scrive all\'indirizzo di parola 0x0040.'},
+  {w:'Verifica',k:'s',send:'20 00 aa 00 · 28 00 aa 00 …',sendShort:'lettura di 200 byte',recv:'i byte della flash',spi:true,n:200,t:'avrdude rilegge la flash (0x20 byte basso, 0x28 byte alto) e la confronta con il file .hex.'},
+  {w:'Fine',k:'c',t:'Il programmatore rilascia RESET: la CPU parte e il PC vale 0x0000. Il programma gira, ma il bootloader non c\'è più.',run:async()=>{await travel('rst','RESET = 1','var(--cu)',900)},after:()=>cpu('il nostro programma è in esecuzione','bootloader cancellato')}
+ ]};
+function cpu(a,b){$('cpuState').textContent=a;$('cpuState2').textContent=b}
+function reset2(){
+ auto2=false;$('auto2').textContent='Auto ▶';const mode=$('mode').value;
+ M={mode,k:0,pages:Array(256).fill('empty'),bytes:0,cmds:0,log:[]};
+ for(let i=0;i<6;i++)M.pages[i]='old';for(let i=252;i<256;i++)M.pages[i]='boot';
+ hwSVG(mode);cpu('vecchio programma in esecuzione','');renderFlash();$('log2').innerHTML='';
+ $('logCap').textContent=mode==='boot'?'Protocollo STK500 sulla seriale a 115 200 baud (semplificato). Ogni comando finisce con 0x20.':'Comandi di programmazione seriale (ISP): ogni comando è di 4 byte sul bus SPI.';
+ say2('pronto','',mode==='boot'?'La scheda contiene un vecchio programma e, in fondo alla flash, il bootloader. Premi «Passo» per seguire il caricamento con il pulsante «Carica» dell\'IDE.':'Stessa scheda, ma questa volta usiamo un programmatore esterno collegato al connettore ICSP. Premi «Passo».');
+ renderStats();
+}
+function say2(w,k,t){$('w2').textContent=w;$('w2').className='who '+k;$('t2x').textContent=t}
+function renderFlash(wr){$('flash').innerHTML=M.pages.map((p,i)=>`<div class="pg ${p==='empty'?'':p}${wr===i?' wr':''}" title="pagina ${i} · byte ${h4(i*128)}"></div>`).join('')}
+function renderStats(){
+ const boot=M.mode==='boot',t=boot?(M.bytes*10/115200*1000):null;
+ $('st2').innerHTML=boot?`<div class="stt"><small>byte sulla seriale</small><b>${M.bytes}</b></div><div class="stt"><small>tempo di trasmissione a 115 200 baud</small><b>${t.toFixed(1).replace('.',',')} ms</b></div>`
+  :`<div class="stt"><small>comandi SPI da 4 byte</small><b>${M.cmds}</b></div><div class="stt"><small>byte su MOSI</small><b>${M.cmds*4}</b></div>`;
+}
+async function step2(){
+ if(busy2)return;const L=STEPS[M.mode];
+ if(M.k>=L.length){say2('Fine','','Caricamento concluso. Cambia metodo o premi «Ricomincia».');auto2=false;$('auto2').textContent='Auto ▶';return}
+ busy2=true;$('s2').disabled=true;const S=L[M.k++];
+ try{
+  say2(S.w,S.k,S.t);
+  if(S.run)await S.run();
+  if(S.send){
+   const row=document.createElement('tr');row.className='cur';row.innerHTML=`<td>${M.k}</td><td class="b">${S.sendShort||S.send}</td><td class="b">${S.recv}</td>`;
+   document.querySelectorAll('#log2 tr').forEach(r=>r.classList.remove('cur'));$('log2').appendChild(row);row.scrollIntoView({block:'nearest'});
+   const lab=(S.sendShort||S.send).slice(0,22);
+   if(S.spi){await Promise.all([travel('sck','SCK','var(--vio)',1000),travel('mosi',lab,'var(--vio)',1000),(async()=>{await sleep(150);await travel('miso',S.recv.slice(0,16),'var(--vio)',900)})()]);M.cmds+=S.n||1}
+   else{await travel('tx',lab,'var(--blu)',1000);await travel('rx',S.recv.slice(0,18),'var(--blu)',800);M.bytes+=(S.bytes||S.send.split(' ').length)+S.recv.split(' ').length}
+  }
+  if(S.erase){for(let i=0;i<256;i++)M.pages[i]='empty';renderFlash();$('bootBox').setAttribute('fill','var(--cell)');$('bootTxt').textContent='bootloader cancellato';$('bootTxt').setAttribute('fill','var(--warn)')}
+  if(S.page!==undefined&&!S.load){M.pages[S.page]='prog';renderFlash(S.page)}
+  if(S.write!==undefined){M.pages[S.write]='prog';renderFlash(S.write)}
+  if(S.after)S.after();
+  renderStats();await sleep(300);
+ }finally{busy2=false;$('s2').disabled=auto2}
+}
+$('mode').addEventListener('change',reset2);$('r2').addEventListener('click',reset2);$('s2').addEventListener('click',step2);
+$('auto2').addEventListener('click',async()=>{auto2=!auto2;$('auto2').textContent=auto2?'Pausa ⏸':'Auto ▶';$('s2').disabled=auto2;while(auto2){await step2();await sleep(700);if(M.k>=STEPS[M.mode].length){auto2=false}}$('auto2').textContent='Auto ▶';$('s2').disabled=false});
+reset2();
+
+/* ================= ATTO 3: ACCENSIONE ================= */
+const DIS=[[104,"11 24","eor r1, r1"],[106,"1f be","out 0x3f, r1"],[108,"cf ef","ldi r28, 0xFF"],[110,"d8 e0","ldi r29, 0x08"],[112,"de bf","out 0x3e, r29"],[114,"cd bf","out 0x3d, r28"],[116,"11 e0","ldi r17, 0x01"],[118,"a0 e0","ldi r26, 0x00"],[120,"b1 e0","ldi r27, 0x01"],[122,"e6 ec","ldi r30, 0xC6"],[124,"f0 e0","ldi r31, 0x00"],[126,"02 c0","rjmp .+4"],[128,"05 90","lpm r0, Z+"],[130,"0d 92","st X+, r0"],[132,"a2 30","cpi r26, 0x02"],[134,"b1 07","cpc r27, r17"],[136,"d9 f7","brne .-10"],[138,"21 e0","ldi r18, 0x01"],[140,"a2 e0","ldi r26, 0x02"],[142,"b1 e0","ldi r27, 0x01"],[144,"01 c0","rjmp .+2"],[146,"1d 92","st X+, r1"],[148,"a3 30","cpi r26, 0x03"],[150,"b2 07","cpc r27, r18"],[152,"e1 f7","brne .-8"],[154,"0e 94 5c 00","call 0xb8"],[158,"0c 94 61 00","jmp 0xc2"],[162,"0c 94 00 00","jmp 0"],[166,"80 91 01 01","lds r24, 0x0101"],[170,"90 91 00 01","lds r25, 0x0100"],[174,"89 0f","add r24, r25"],[176,"80 93 02 01","sts 0x0102, r24"],[180,"08 95","ret"],[182,"08 95","ret"],[184,"0e 94 53 00","call 0xa6"],[188,"0e 94 5b 00","call 0xb6"],[192,"fd cf","rjmp .-6"],[194,"f8 94","cli"],[196,"ff cf","rjmp .-2"]];
+const BLK={0:'tabella dei vettori',104:'avvio: prepara lo stack',116:'avvio: copia i valori iniziali (.data)',138:'avvio: azzera le variabili (.bss)',162:'interrupt non previsto',166:'setup()',182:'loop()',184:'main()',194:'fine (mai raggiunta)'};
+const ST3=[
+ {r:[0,0],w:'Reset',t:'Accensione o reset: il PC vale 0x0000. All\'indirizzo 0 c\'è la tabella dei vettori: 26 salti, uno per il reset e uno per ogni interrupt. Il primo, jmp 0x68, porta al codice di avvio.',set:{PC:0}},
+ {r:[104,114],w:'Avvio',t:'R1 viene azzerato (il compilatore lo usa sempre come «zero»), SREG = 0, e lo stack pointer SP viene messo in cima alla RAM, a 0x08FF: servirà per ricordare dove tornare dopo ogni call.',set:{PC:0x68,SP:'0x08FF',R1:'0x00'}},
+ {r:[116,126],w:'Avvio',t:'Copia dei valori iniziali: Z (R31:R30) punta alla flash 0x00C6, dove il linker ha messo 03 05; X (R27:R26) punta alla RAM 0x0100.',set:{PC:0x74,Z:'0x00C6',X:'0x0100'}},
+ {r:[128,136],w:'Avvio',t:'Primo giro del ciclo: lpm legge 03 dalla flash, st lo scrive in RAM a 0x0100. È il valore di b.',set:{PC:0x80,Z:'0x00C7',X:'0x0101'},ram:[0x100,3]},
+ {r:[128,136],w:'Avvio',t:'Secondo giro: 05 va in 0x0101, è a. X vale 0x0102 = fine dei dati: brne non salta più e il ciclo finisce.',set:{PC:0x80,Z:'0x00C8',X:'0x0102'},ram:[0x101,5]},
+ {r:[138,152],w:'Avvio',t:'Azzeramento delle variabili senza valore iniziale: c, a 0x0102, viene messa a 0 (st X+, r1 con R1 = 0).',set:{PC:0x8A,X:'0x0103'},ram:[0x102,0]},
+ {r:[154,154],w:'Avvio',t:'call 0xb8: il PC salta a main(). L\'indirizzo di ritorno (0x009E) viene salvato sullo stack.',set:{PC:0x9A,SP:'0x08FD'}},
+ {r:[184,184],w:'main()',t:'main() chiama setup(): call 0xa6. (Nel core completo, prima ci sarebbe init().)',set:{PC:0xB8,SP:'0x08FB'}},
+ {r:[166,166],w:'setup()',t:'lds r24, 0x0101: R24 ← a = 5. Ecco la nostra prima istruzione, con l\'indirizzo riempito dal linker.',set:{PC:0xA6,R24:'5'}},
+ {r:[170,170],w:'setup()',t:'lds r25, 0x0100: R25 ← b = 3.',set:{PC:0xAA,R25:'3'}},
+ {r:[174,174],w:'setup()',t:'add r24, r25: R24 ← 5 + 3 = 8.',set:{PC:0xAE,R24:'8'}},
+ {r:[176,176],w:'setup()',t:'sts 0x0102, r24: c ← 8. Il calcolo è fatto.',set:{PC:0xB0},ram:[0x102,8]},
+ {r:[180,180],w:'setup()',t:'ret: il PC riprende l\'indirizzo salvato sullo stack e torna in main().',set:{PC:0xB4,SP:'0x08FD'}},
+ {r:[188,192],w:'loop()',t:'main() chiama loop(), che fa subito ret; poi rjmp torna alla call: loop() viene chiamata all\'infinito, più di un milione e mezzo di volte al secondo (10 cicli di clock per giro).',set:{PC:0xBC}}
+];
+let k3=0,R3,busy3=false,auto3=false;
+function reset3(){k3=0;auto3=false;$('auto3').textContent='Auto ▶';R3={PC:'—',SP:'?',R1:'?',R24:'?',R25:'?',X:'?',Z:'?',ram:{0x100:'?',0x101:'?',0x102:'?'},ch:[]};
+ $('w3').textContent='spenta';$('t3x').textContent='La scheda è spenta. Premi «Passo» per accenderla e seguire il PC dall\'indirizzo 0x0000 fino a setup().';render3(null)}
+function render3(rng){
+ let h=`<div class="li blk"><span></span><span>0x0000</span><span class="by"></span><span>tabella dei vettori: 26 × jmp</span></div>`;
+ h+=`<div class="li${rng&&rng[0]===0?' on':''}"><span class="pc">${rng&&rng[0]===0?'PC▶':''}</span><span class="ad">0x0000</span><span class="by">0c 94 34 00</span><span>jmp 0x68</span></div><div class="li"><span></span><span class="ad">0x0004</span><span class="by">…</span><span class="ad">25 × jmp 0xa2</span></div>`;
+ DIS.forEach(([a,b,i])=>{if(BLK[a])h+=`<div class="li blk"><span></span><span>${h4(a)}</span><span class="by"></span><span>${BLK[a]}</span></div>`;
+  const on=rng&&a>=rng[0]&&a<=rng[1]&&rng[0]!==0;h+=`<div class="li${on?' on':''}" ${on&&a===rng[0]?'id="cur3"':''}><span class="pc">${on&&a===rng[0]?'PC▶':''}</span><span class="ad">${h4(a)}</span><span class="by">${b}</span><span>${i}</span></div>`});
+ h+=`<div class="li blk"><span></span><span>0x00C6</span><span class="by"></span><span>valori iniziali: 03 05</span></div>`;
+ $('lst').innerHTML=h;const c=$('cur3');if(c){const L=$('lst');L.scrollTop=c.offsetTop-L.offsetTop-80}
+ const K=['PC','SP','R1','R24','R25','X','Z'];const NM={PC:'program counter (in byte)',SP:'stack pointer',R1:'R1 (sempre 0)',R24:'R24',R25:'R25',X:'X = R27:R26 (RAM)',Z:'Z = R31:R30 (flash)'};
+ $('regs').innerHTML=K.map(k=>`<div class="rg${R3.ch.includes(k)?' ch':''}"><small>${NM[k]}</small><b>${k==='PC'&&typeof R3.PC==='number'?h4(R3.PC):R3[k]}</b></div>`).join('');
+ $('ram3').innerHTML=[[0x100,'b'],[0x101,'a'],[0x102,'c']].map(([a,n])=>`<tr${R3.ch.includes('m'+a)?' class="cur"':''}><td class="b">${h4(a)}</td><td>${n}</td><td class="b"><b>${R3.ram[a]}</b></td></tr>`).join('');
+}
+async function step3(){if(busy3)return;if(k3>=ST3.length){$('t3x').textContent='Da qui in poi il microcontrollore esegue solo il ciclo di loop(), finché non si spegne o si preme reset.';auto3=false;$('auto3').textContent='Auto ▶';return}
+ busy3=true;const S=ST3[k3++];R3.ch=[];Object.entries(S.set).forEach(([k,v])=>{R3[k]=v;R3.ch.push(k)});if(S.ram){R3.ram[S.ram[0]]=S.ram[1];R3.ch.push('m'+S.ram[0])}
+ $('w3').textContent=S.w;$('w3').className='who '+(S.w.startsWith('setup')?'u':S.w==='Reset'?'c':'');$('t3x').textContent=S.t;render3(S.r);await sleep(350);busy3=false}
+$('s3').addEventListener('click',step3);$('r3').addEventListener('click',reset3);
+$('auto3').addEventListener('click',async()=>{auto3=!auto3;$('auto3').textContent=auto3?'Pausa ⏸':'Auto ▶';while(auto3){await step3();await sleep(1800)}});
+reset3();
+}
+</script>
+</body>
+</html>
